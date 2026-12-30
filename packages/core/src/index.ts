@@ -8,6 +8,7 @@ export * from "./sleep.js";
 export * from "./parser.js";
 export * from "./learning.js";
 export * from "./chat.js";
+export { companiesWithNews } from "./job-questions.js";
 export * from "./natural-time.js";
 export * from "./follow-up.js";
 export * from "./sync.js";

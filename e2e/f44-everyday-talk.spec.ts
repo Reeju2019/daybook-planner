@@ -48,3 +48,20 @@ test("The whole list, the reminders, and a class that repeats weeks from now", a
   await say(page, "am I free on 9 January at 9?", "Busy");
   await say(page, "am I free on 9 January at 11?", "you are free");
 });
+
+test("A question about applications is answered and changes none", async ({ page }) => {
+  await open(page);
+  await say(page, "which companies rejected me?", "No saved application was rejected.");
+  await say(page, "I applied to Muster GmbH as data analyst", "Muster GmbH");
+  await say(page, "I applied to Beispiel AG as data analyst", "Beispiel AG");
+  await say(page, "I applied to Who's Next GmbH as data analyst", "Who's Next GmbH");
+  await say(page, "who rejected me?", "No saved application was rejected.");
+  await say(page, "who invited me?", "No interview is saved.");
+  await say(page, "Who's Next GmbH rejected me", "Who's Next GmbH");
+  await say(page, "interview with Beispiel AG on Monday at 10", "Beispiel AG");
+  await page.reload();
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await say(page, "which companies rejected me?", "1 rejected you: Who's Next GmbH.");
+  await say(page, "who invited me?", "1 invited you: Beispiel AG.");
+  await say(page, "which applications are open?", "2 open: ");
+});

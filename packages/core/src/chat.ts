@@ -1,4 +1,5 @@
 import { findAddress, withoutAddress } from "./letter.js";
+import { asksAboutNews, asksForAName, parseApplicationNews, type ApplicationNews } from "./job-questions.js";
 import { spendingExample } from "./region.js";
 import { moneySentence, readIncome, type IncomeSentence } from "./income.js";
 import { hasLeftover, remindForSure, takeEnd } from "./sure-reminders.js";
@@ -89,7 +90,8 @@ export type ChatAction =
       interviewEnd?: string;
     }
   | { type: "query-open" }
-  | { type: "query-applications" }
+  /** The open ones, or only the companies that rejected, invited or made an offer. */
+  | { type: "query-applications"; only?: ApplicationNews }
   /** Everything that is open, or only what rings. */
   | { type: "query-list"; only?: "reminders" }
   | { type: "query-money"; from: string; to: string; label: string; about?: string }
@@ -258,10 +260,13 @@ export function validateChatAction(
   const action = value as Record<string, unknown>;
   if (
     action.type === "query-open" ||
-    action.type === "query-applications" ||
     action.type === "query-now"
   ) {
     return { type: action.type };
+  }
+  if (action.type === "query-applications") {
+    const only = (["rejected", "interview", "offer"] as const).find((news) => news === action.only);
+    return { type: "query-applications", ...(only ? { only } : {}) };
   }
   if (action.type === "query-list") {
     return { type: "query-list", ...(action.only === "reminders" ? { only: "reminders" as const } : {}) };
@@ -1437,6 +1442,12 @@ function trySplitCompound(
 /** "They rejected me" points at a company, but is not its name. */
 const NOT_A_NAME = /^(?:they|them|he|she|it|you|we|this|that|these|those|everyone|everybody|someone|nobody|the (?:company|firm|recruiter|boss|job)|sie|er|es|ihn|ihnen|die (?:firma|stelle))$/i;
 
+/** Which news about applications Daybook can look up. Nothing is saved for a question. */
+const ASK_ABOUT_NEWS: ChatAction = {
+  type: "clarify",
+  question: "I can look up who rejected you, invited you or made you an offer. Ask for example “which companies rejected me?”.",
+};
+
 function parseJobUpdate(
   text: string,
   now: Date,
@@ -1444,6 +1455,9 @@ function parseJobUpdate(
 ): ChatAction | null {
   const norm = normalizeSpaces(text);
   const tz = resolveTimeZone(zone);
+  const question = norm.endsWith("?");
+  const isCompany = (name: string) =>
+    name.length > 0 && name.length <= maxFieldLength && !NOT_A_NAME.test(name) && !asksForAName(name, norm);
 
   // "got a rejection from Acme" / "rejected by Acme" / "Acme rejected me"
   const rej1 =
@@ -1451,9 +1465,9 @@ function parseJobUpdate(
       norm,
     );
   const rej2 = /^(.+?)\s+rejected\s+(?:me|my\s+application)[.!?]*$/i.exec(norm);
-  if (rej1 || rej2) {
+  if ((rej1 || rej2) && !question) {
     const company = (rej1?.[1] ?? rej2?.[1] ?? "").trim();
-    if (company && !NOT_A_NAME.test(company) && company.length <= maxFieldLength) {
+    if (isCompany(company)) {
       return { type: "update-job", company, stage: "rejected" };
     }
   }
@@ -1463,9 +1477,9 @@ function parseJobUpdate(
     /^(?:i\s+)?(?:got\s+(?:an?\s+)?offer\s+from|offer\s+from|zusage\s+von)\s+(.+?)[.!?]*$/i.exec(
       norm,
     );
-  if (offer) {
+  if (offer && !question) {
     const company = offer[1].trim();
-    if (company && !NOT_A_NAME.test(company) && company.length <= maxFieldLength) {
+    if (isCompany(company)) {
       return { type: "update-job", company, stage: "offer" };
     }
   }
@@ -1479,6 +1493,7 @@ function parseJobUpdate(
     const tail = interview[1].trim();
     const dt = parseNaturalDateTime(tail, now, tz);
     const company = cleanTaskTitle(dt.rest);
+    if (company.length <= maxFieldLength && asksForAName(company, norm)) return ASK_ABOUT_NEWS;
     if (company && company.length <= maxFieldLength) {
       let interviewAt: string | undefined;
       let interviewEnd: string | undefined;
@@ -1681,6 +1696,9 @@ function parseQueryIntent(
   ) {
     return { type: "query-open" };
   }
+
+  const news = parseApplicationNews(norm);
+  if (news) return { type: "query-applications", only: news };
 
   if (
     /how\s+many.*(?:appl(?:y|ied)|applications)/i.test(norm) ||
@@ -1893,6 +1911,7 @@ export function parseChatAction(
   const query =
     asksForList(normalizeSpaces(text)) ?? parseLookupIntent(text, now, tz) ?? parseQueryIntent(text, now, tz);
   if (query) return query;
+  if (asksAboutNews(normalizeSpaces(text))) return ASK_ABOUT_NEWS;
 
   // Learned user phrase examples
   const example = findMatchedMemoryEntry(raw, memory, now, tz);
@@ -1913,7 +1932,7 @@ export function parseChatAction(
     `${applied}(?:to|at|with|bei)\\s+(.+?)\\s+(?:for|as)\\s+(?:an?\\s+)?(.+)$`,
     "i",
   ).exec(applicationText);
-  if (roleFirst || companyFirst) {
+  if ((roleFirst || companyFirst) && !/\?\s*$/.test(applicationText)) {
     const clean = (value = "") => value.trim().replace(/[.!?]+$/, "").trim();
     const company = clean(companyFirst ? companyFirst[1] : roleFirst?.[2]);
     const role = clean(companyFirst ? companyFirst[2] : roleFirst?.[1]);
