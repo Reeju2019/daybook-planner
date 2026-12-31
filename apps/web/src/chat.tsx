@@ -128,6 +128,7 @@ type ChatMessageUndo =
   | { kind: "add-task"; taskIds: string[]; reminderIds?: string[] }
   | { kind: "add-event"; eventId: string }
   | { kind: "add-note"; noteId: string }
+  | { kind: "add-money"; entryId: string; label: string }
   | { kind: "batch"; taskIds: string[]; eventIds: string[]; reminderIds: string[] }
   | { kind: "complete-task"; task: Task }
   | { kind: "delete-task"; task: Task }
@@ -364,6 +365,8 @@ function undoButtonLabel(undoAction: ChatMessageUndo): string {
       return "Undo";
     case "add-event":
       return "Undo";
+    case "add-money":
+      return `Undo ${undoAction.label}`;
     case "add-note":
       return "Undo";
     case "batch":
@@ -2645,8 +2648,10 @@ export function ChatScreen({
     if (/^(?:please\s+)?(?:undo(?:\s+(?:that|it|this|last))?|rückgängig(?:\s+machen)?|mach\s+das\s+rückgängig)[.!]*$/i.test(text)) {
       pushUser(text);
       setInput("");
-      const last = messages.filter((message) => message.undo && !message.undone).at(-1);
-      if (last) await undoMessage(last.id, last.undo!);
+      // Older saved expenses have no entry ID. Never undo a different change instead.
+      const last = messages.filter((message) => !message.undone && (message.undo || message.topic === "expense-saved")).at(-1);
+      if (last?.undo) await undoMessage(last.id, last.undo);
+      else if (last) pushAssistant("I cannot undo this older entry here. Check Money instead.");
       else pushAssistant("There is nothing to undo here.");
       return;
     }
@@ -2907,11 +2912,11 @@ export function ChatScreen({
         ),
       });
       setMoneyDraft(null);
-      pushAssistant(
-        `Saved ${entry.kind === "refund" ? "refund" : "expense"} ` +
-          `${formatMoneyMinor(entry.amountMinor, entry.currency)} at ${entry.shop} (${entry.category}).`,
-          { topic: "expense-saved" },
-      );
+      const label = `${entry.kind === "refund" ? "refund" : "expense"} ${formatMoneyMinor(entry.amountMinor, entry.currency)} at ${entry.shop}`;
+      pushAssistant(`Saved ${label} (${entry.category}).`, {
+        topic: "expense-saved",
+        undo: { kind: "add-money", entryId: entry.id, label },
+      });
     } catch {
       pushAssistant("Could not save that expense.");
     } finally {
@@ -3118,6 +3123,14 @@ export function ChatScreen({
         const updated = events.filter((e) => e.id !== undoAction.eventId);
         await saveEvents(db, updated);
         onEvents?.(updated);
+      } else if (undoAction.kind === "add-money") {
+        const current = await loadMoneyState(db);
+        const entries = current.entries.filter((entry) => entry.id !== undoAction.entryId);
+        if (entries.length === current.entries.length) {
+          pushAssistant("That entry is no longer in Money. Nothing was undone.");
+          return;
+        }
+        await saveMoneyState(db, { ...current, entries });
       } else if (undoAction.kind === "add-note") {
         const next = notes.filter((n) => n.id !== undoAction.noteId);
         saveChatNotes(next);
@@ -3216,7 +3229,7 @@ export function ChatScreen({
       setMessages((prev) =>
         prev.map((m) => (m.id === messageId ? { ...m, undone: true } : m)),
       );
-      pushAssistant("Undone.");
+      pushAssistant(undoAction.kind === "add-money" ? `Undid ${undoAction.label}.` : "Undone.");
     } catch {
       pushAssistant("Undo could not be saved. Try again.");
     } finally {

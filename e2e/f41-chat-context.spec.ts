@@ -90,3 +90,31 @@ test("With nothing to point at it asks, and saves nothing", async ({ page }) => 
   await say(page, "Lunch with Asha on Monday at 12", "Added event");
   await say(page, "what do I have tomorrow?", "For tomorrow: 10:00–11:00 Dentist.");
 });
+
+test("undoing a saved expense keeps the preceding job application", async ({ page }) => {
+  await open(page);
+  await say(page, "I applied to Muster GmbH as data analyst", "Recorded your application to Muster GmbH");
+  await say(page, "spent 5 at Aldi", "Check this expense");
+  await say(page, "yes", "Saved expense €5.00 at Aldi");
+  await say(page, "undo", "Undid expense €5.00 at Aldi");
+  await say(page, "how much did I spend today?", "I have no spending saved for today");
+  await say(page, "which applications are open?", "Muster GmbH");
+});
+
+test("undo stops at a saved expense from an older chat", async ({ page }) => {
+  await open(page);
+  await say(page, "I applied to Muster GmbH as data analyst", "Recorded your application to Muster GmbH");
+  await say(page, "spent 5 at Aldi", "Check this expense");
+  await say(page, "yes", "Saved expense €5.00 at Aldi");
+  await page.evaluate(() => {
+    const key = "daybook.chat-history.v1";
+    const history = JSON.parse(localStorage.getItem(key)!);
+    delete history.at(-1).undo;
+    localStorage.setItem(key, JSON.stringify(history));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await say(page, "undo", "I cannot undo this older entry here");
+  await say(page, "how much did I spend today?", "You spent €5.00 today");
+  await say(page, "which applications are open?", "Muster GmbH");
+});
