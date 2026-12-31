@@ -38,6 +38,29 @@ const read = (page: Page, store: string) => page.evaluate(async (name) => {
   return rows;
 }, store);
 
+test.describe("Calendar dates in chat", () => {
+  test.use({ timezoneId: "Europe/Berlin" });
+
+  test("asks about a missing leap day and saves the fortnight and book dates across reload", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-12-29T10:00:00+01:00"));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
+
+    await say(page, "meeting on 29 February at 10", /29 February.*does not exist/);
+    await say(page, "dentist in a fortnight at 9", /dentist.*09:00/i);
+    await say(page, "read The Hunt for Red October tomorrow at 9", /Red October.*09:00/);
+
+    const events = [{ title: "dentist", start: "2027-01-12T08:00:00.000Z" }];
+    const tasks = [{ title: "read The Hunt for Red October", fixedStart: "2026-12-30T08:00:00.000Z" }];
+    await expect.poll(() => read(page, "events")).toMatchObject(events);
+    await expect.poll(() => read(page, "tasks")).toMatchObject(tasks);
+    await page.reload();
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    expect(await read(page, "events")).toMatchObject(events);
+    expect(await read(page, "tasks")).toMatchObject(tasks);
+  });
+});
+
 test("Appointments and interviews ring, also after a move and an undo", async ({ page }) => {
   await start(page, { jobs: [job("o", "Mira")] });
   await say(page, "dentist tomorrow at 14:00", "It rings 1 hour before and when it starts");

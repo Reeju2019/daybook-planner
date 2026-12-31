@@ -927,6 +927,44 @@ describe("everyday sentences that used to go wrong", () => {
   });
 });
 
+describe("appointment dates and month names in titles", () => {
+  const now = new Date("2026-12-29T10:00:00+01:00");
+  const say = (text: string, clock = now) => parseChatAction(text, clock, [], [], "Europe/Berlin");
+  const meeting = "meeting on 29 February at 10";
+
+  it("asks which day when the upcoming February has no leap day", () => {
+    expect(say(meeting)).toMatchObject({ type: "clarify" });
+  });
+
+  it("schedules the meeting when the upcoming February has a leap day", () => {
+    expect(say(meeting, new Date("2028-02-28T10:00:00+01:00"))).toMatchObject({
+      type: "create-event", title: "meeting", start: "2028-02-29T09:00:00.000Z",
+    });
+  });
+
+  it("schedules the dentist fourteen days ahead at the requested hour", () => {
+    expect(say("dentist in a fortnight at 9")).toMatchObject({
+      type: "create-event", title: "dentist", start: "2027-01-12T08:00:00.000Z",
+    });
+  });
+
+  it.each(["meeting in February at 10", "dentist in a few weeks at 9"])("asks for the missing day in %s", (text) => {
+    expect(say(text)).toMatchObject({ type: "clarify", question: expect.stringContaining("Which day") });
+  });
+
+  it("resolves the upcoming February across a year boundary", () => {
+    expect(say(meeting, new Date("2027-12-29T10:00:00+01:00"))).toMatchObject({
+      type: "create-event", title: "meeting", start: "2028-02-29T09:00:00.000Z",
+    });
+  });
+
+  it("keeps October in the book title when tomorrow supplies the day", () => {
+    expect(say("read The Hunt for Red October tomorrow at 9")).toMatchObject({
+      type: "create-task", title: "read The Hunt for Red October", fixedStart: "2026-12-30T08:00:00.000Z",
+    });
+  });
+});
+
 describe("spoken times", () => {
   const now = new Date("2026-12-22T09:00:00Z");
   const say = (text: string) => parseChatAction(text, now, [], [], "Europe/Berlin");
