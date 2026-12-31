@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  companiesWithNews,
   CHAT_MEMORY_LIMIT,
   DEFAULT_MONEY_CATEGORIES,
   addLocalDays,
@@ -1498,6 +1499,19 @@ export function ChatScreen({
     if (action.type === "query-applications") {
       try {
         const jobs = await loadJobs(db);
+        if (action.only) {
+          const companies = companiesWithNews(jobs, action.only);
+          const [none, some] = {
+            rejected: ["No saved application was rejected.", "rejected you"],
+            interview: ["No interview is saved.", "invited you"],
+            offer: ["No offer is saved.", "made you an offer"],
+          }[action.only];
+          pushAssistant(
+            companies.length === 0 ? none : `${companies.length} ${some}: ${companies.slice(0, 8).join(", ")}${companies.length > 8 ? ", …" : ""}.`,
+            companies.length === 1 ? { company: companies[0] } : {},
+          );
+          return;
+        }
         const nowMs = Date.now();
         const count =
           computeJobStats(jobs, "career", nowMs).appliedThisWeek +

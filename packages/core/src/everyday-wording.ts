@@ -1,4 +1,5 @@
 import { readIncome } from "./income.js";
+import { asksForAName } from "./job-questions.js";
 import type { ChatAction } from "./chat.js";
 import { suggestCategory } from "./money.js";
 import { hereRegion } from "./region.js";
@@ -52,7 +53,7 @@ export function plainWording(input: string): string {
     .replace(/^(.{2,60}?) (?:interview|meeting|appointment|termin) (?:is |was |got |has been )?moved to (.+)$/i, "move $1 to $2")
     .replace(/^(?:(?:my|the) )?(?:interview|meeting|appointment|termin) (?:with|at) (.{2,60}?) (?:is |was |got |has been )?cancell?ed$/i, "cancel $1")
     .replace(/^(.{2,60}?) (?:is |was |got |has been )cancell?ed$/i, "cancel $1")
-    .replace(/^(.{2,60}?) (?:has )?invited me (?:to|for) (?:an? )?(?:job )?interview(?: (?:on|at|for))? (.+)$/i, "interview with $1 on $2")
+    .replace(/^(.{2,60}?) (?:has )?invited me (?:to|for) (?:an? )?(?:job )?interview(?: (?:on|at|for))? (.+)$/i, (all, who: string, when: string) => asksForAName(who, all) ? all : `interview with ${who} on ${when}`)
     .replace(/^(?:i )?got (?:the|a) (?:job|position|role) (?:at|with) (.+)$/i, "got an offer from $1")
     .replace(/^(?:i )?(?:paid|spent) ((?!for |to |by )\p{L}[\p{L} ]{1,30}?) (\d+(?:[.,]\d{1,2})?)( ?(?:€|eur|euros?))?$/iu, (_, on: string, much: string, euro?: string) => `spent ${much} ${euro ? "EUR" : hereRegion().currency} on ${on}`);
 
@@ -139,8 +140,8 @@ export function parseEverydayTalk(text: string, tasks: Task[], find: (tasks: Tas
   if (costs && /^(?:spent|paid)\b/i.test(said) && /^\d[\d.,]*\s*(?:€|₹|rs\.?|inr|eur\w*)?\s+(?:at|on|for|in|bei)\s/i.test(costs[2])) return { type: "clarify", question: "I check one expense at a time, so that nothing is booked wrongly. Please send them one after the other." };
   const twoShops = said.match(/\p{L}{2,} \d+[.,]\d{2}(?!\d)/gu);
   if (twoShops && twoShops.length > 1 && /\b(?:and|und)\b|,\s/.test(said) && !/\b(?:at|um|from)\b/i.test(said)) return { type: "clarify", question: "I check one expense at a time, so that nothing is booked wrongly. Please send them one after the other." };
-  const sent = /^(?:i(?:'ve| have)? )?(?:just )?applied (?:to|at|bei) ([^,]{2,80})$/i.exec(said);
-  if (sent && !/\s(?:for|as|als)\s/i.test(sent[1]) && !/^\d+|\b(?:jobs?|positions?|roles?|tomorrow|today|yesterday)\b/i.test(sent[1])) return { type: "update-job", company: sent[1].trim(), stage: "applied" };
+  const sent = /^(?:i(?:'ve| have)? )?(?:just )?applied (?:to|at|bei) ([^,?]{2,80})$/i.exec(said);
+  if (sent && !asksForAName(sent[1].trim(), said) && !/\s(?:for|as|als)\s/i.test(sent[1]) && !/^\d+|\b(?:jobs?|positions?|roles?|tomorrow|today|yesterday)\b/i.test(sent[1])) return { type: "update-job", company: sent[1].trim(), stage: "applied" };
   const train = /^(?:next |the next )?(?:train|bus|connection)s? (?:to|for) (.+)$/i.exec(said);
   if (train) return { type: "clarify", question: `Say “when should I leave for ${train[1]} tomorrow at 9?” and I look up the connection and remind you in time.` };
   const woke = /^(?:i )?(?:woke up|got up|was up) at (\d{1,2})(?:[:.](\d{2}))?(?: ?am)?$/i.exec(said);
