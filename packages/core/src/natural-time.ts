@@ -667,6 +667,13 @@ export function extractTimeOfDay(text: string): {
   return { rest };
 }
 
+function calendarYear(today: LocalDateParts, month: number, day: number): number {
+  return today.year + Number(month < today.month || (month === today.month && day < today.day));
+}
+
+const leftoverDayHint = new RegExp(`\\b(?:${MONTH_PATTERN_SRC}|in\\s+an?\\s+\\p{L}+)\\b`, "iu");
+export const hasDayHint = (title: string) => leftoverDayHint.test(title);
+
 export function extractDateClause(
   text: string,
   now: Date,
@@ -678,23 +685,11 @@ export function extractDateClause(
   rest: string;
 } {
   const today = getLocalDateParts(now, zone);
-  const todayIso = formatIsoDateParts(today);
   let rest = text;
 
   const rollIfPast = (year: number | undefined, month: number, day: number) => {
-    const chosenYear = year ?? today.year;
-    const candidateIso = formatIsoDateParts({ year: chosenYear, month, day });
-    if (!isValidIsoDate(candidateIso)) return null;
-    if (year === undefined && candidateIso < todayIso) {
-      const nextYearIso = formatIsoDateParts({
-        year: chosenYear + 1,
-        month,
-        day,
-      });
-      if (!isValidIsoDate(nextYearIso)) return null;
-      return { year: chosenYear + 1, month, day };
-    }
-    return { year: chosenYear, month, day };
+    const date = { year: year ?? calendarYear(today, month, day), month, day };
+    return isValidIsoDate(formatIsoDateParts(date)) ? date : null;
   };
 
   // ISO date: 2027-01-05
@@ -805,6 +800,7 @@ export function extractDateClause(
       rest,
     );
   if (dayOnly) {
+    const todayIso = formatIsoDateParts(today);
     const day = Number(dayOnly[1] ?? dayOnly[2]);
     for (let offset = 0; offset < 12 && day >= 1; offset += 1) {
       const first = new Date(Date.UTC(today.year, today.month - 1 + offset, 1));
@@ -917,12 +913,12 @@ const HOLIDAYS: readonly [RegExp, number, number][] = [
 
 /** A day or clock time that does not exist, such as "31 February" or
  *  "25:00", so the app asks instead of quietly picking another day. */
-export function impossibleWhen(text: string): string | null {
+export function impossibleWhen(text: string, now = new Date(), zone?: string): string | null {
   const said = normalizeSpaces(text);
   const clock = /\b(?:at|um)\s+((?:2[4-9]|[3-9]\d)(?::\d{2})?|\d{1,2}:[6-9]\d)\b(?!\s*(?:€|%|\p{L}))/iu.exec(said);
   if (clock) return clock[1];
   const real = (day: number, month: number, year?: number) =>
-    month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(year ?? 2028, month, 0)).getUTCDate();
+    isValidIsoDate(formatIsoDateParts({ day, month, year: year ?? calendarYear(getLocalDateParts(now, zone), month, day) }));
   const named = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th|\\.)?\\s+(${MONTH_PATTERN_SRC})\\b(?:\\s+(\\d{4}))?`, "i").exec(said);
   if (named) {
     const month = parseMonthToken(named[2]);
@@ -1033,6 +1029,7 @@ export function parseNaturalDateTime(
 ): ParsedDateTimeResult {
   // "meeting tomorrow 9" means at 9, and "um 14.30" is a clock time.
   const said = normalizeSpaces(input)
+    .replace(/\bin a fortnight\b/gi, "in 14 days")
     .replace(/\b(at|um|ab|gegen)\s+(\d{1,2})\.([0-5]\d)(?![\d.])/gi, "$1 $2:$3")
     .replace(/\b(\d{1,2})\.([0-5]\d)(?=\s*uhr\b)/gi, "$1:$2")
     .replace(

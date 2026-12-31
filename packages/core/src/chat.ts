@@ -26,6 +26,7 @@ import {
   getLocalDateParts,
   type LocalDateParts,
   localClock,
+  hasDayHint,
   impossibleWhen,
   localDateToUtc,
   normalizeSpaces,
@@ -1118,7 +1119,7 @@ export function buildTimedTaskOrEvent(
 ): ChatAction | null {
   const tz = resolveTimeZone(zone);
   const dt = parseNaturalDateTime(rawText, now, tz);
-  const wrong = impossibleWhen(rawText) ?? dt.invalidDate;
+  const wrong = impossibleWhen(rawText, now, tz) ?? dt.invalidDate;
   if (wrong) {
     return {
       type: "clarify",
@@ -1152,6 +1153,9 @@ export function buildTimedTaskOrEvent(
     dt.time.explicitMeridiem = true;
   }
   const effectiveDate = dt.date ?? options?.inheritedDate;
+  if (dt.time && !effectiveDate && hasDayHint(title)) {
+    return { type: "clarify", question: "Which day did you mean? Please include the date and time." };
+  }
   // "by Friday" / "before 2 January" is a deadline, not a time slot.
   const dueWord = dt.date && !dt.recurrence && !dt.isRange ? deadlineWord(rawText) : null;
   if (dueWord && dt.date) {
